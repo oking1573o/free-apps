@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FreeConvert" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">#8C3CE6</item>
+        <item name="colorAccent">#8C3CE6</item>
+    </style>
+</resources>
