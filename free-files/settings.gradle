@@ -1,0 +1,4 @@
+pluginManagement { repositories { maven { url = uri('../free-music/local-repo') } } }
+dependencyResolutionManagement { repositories { maven { url = uri('../free-music/local-repo') } } }
+rootProject.name = "FreeFiles"
+include ':app'
