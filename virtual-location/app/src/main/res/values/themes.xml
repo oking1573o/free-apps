@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><style name="Theme.VirtualLocation" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+<item name="colorPrimary">#007AFF</item><item name="android:windowLightStatusBar">true</item>
+<item name="android:statusBarColor">#FFFFFF</item><item name="android:navigationBarColor">#FFFFFF</item>
+</style></resources>
