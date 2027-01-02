@@ -1,0 +1,36 @@
+name: Free Music ASMR 播客爬虫
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: free-music-crawler
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 爬 ASMR 播客
+        run: python3 free-music-crawlers/crawl_podcast.py
+      - name: 提交结果 JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add free-music-crawlers/podcast.json
+          if git diff --cached --quiet; then
+            echo "无变化，不提交"
+          else
+            git commit -m "爬虫更新 ASMR 播客 podcast.json"
+            git push
+          fi
