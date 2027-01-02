@@ -90,8 +90,117 @@ def crawl_podcast():
     return dedupe(out)[:600]
 
 
+# ---------- GitHub public ASMR/podcast sources ----------
+def _gh_item(name, show, url, subcat):
+    return {"name": name[:120], "artist": f"{show} · GitHub · {subcat}",
+        "url": url, "cover": "", "category": "podcast", "kind": "podcast",
+        "source": "github-public", "subcategory": subcat, "region": "GitHub",
+        "nonMainland": True}
+
+def crawl_github():
+    """Search public GitHub repos for ASMR/podcast RSS/OPML/m3u, parse audio."""
+    out, seen_repos = [], set()
+    queries = ["asmr rss", "asmr m3u playlist", "podcast rss feeds",
+               "sleep podcast rss", "asmr podcast"]
+    seeds = ["plenaryapp/awesome-rss-feeds", "saveweb/rss-list",
+             "CookiePPP/podcast_rss_feeds"]
+    seed_repos = [{"full_name": s, "default_branch": "HEAD"} for s in seeds]
+    for repo in seed_repos:
+        full = repo["full_name"]; seen_repos.add(full); branch = "HEAD"
+        try:
+            tree = fetch_json(f"https://api.github.com/repos/{full}/git/trees/{branch}?recursive=1",
+                headers={"Accept": "application/vnd.github+json"}).get("tree", [])
+        except Exception:
+            tree = []
+        files = 0
+        for node in tree:
+            if files >= 8 or len(out) >= 200: break
+            path = node.get("path",""); lower = path.lower()
+            if node.get("type") != "blob" or node.get("size",0) > 2*1024*1024: continue
+            if not lower.endswith((".rss",".xml",".opml",".m3u",".m3u8",".md",".txt",".tsv")): continue
+            if lower.endswith((".md",".txt",".tsv")) and not any(k in lower for k in ("readme","feed","podcast","rss","list","completed")): continue
+            raw = f"https://raw.githubusercontent.com/{full}/{branch}/{urllib.parse.quote(path)}"
+            try: body = fetch(raw, timeout=15).decode("utf-8","ignore")
+            except Exception: continue
+            files += 1
+            if lower.endswith(".opml"):
+                for feed in re.findall(r'xmlUrl="([^"]+)"', body):
+                    if re.search(r"asmr|sleep|助眠|讲故事|相声|评书", feed, re.I):
+                        eps = podcast_episodes(feed, full, "ASMR", "GitHub", "", per_show=3)
+                        for e in eps: e["source"] = "github-public"
+                        out += eps
+            elif lower.endswith((".md",".txt",".tsv")):
+                for line in body.splitlines():
+                    if not re.search(r"asmr|sleep|助眠|讲故事|相声|评书", line, re.I): continue
+                    for feed in re.findall(r"https?://[^\s\"'<>\t]+", line):
+                        feed = feed.rstrip(").,]")
+                        if ADULT.search(line): continue
+                        eps = podcast_episodes(feed, full, "ASMR", "GitHub", "", per_show=3)
+                        for e in eps: e["source"] = "github-public"
+                        out += eps
+                        if len(out) >= 200: break
+    for query in queries:
+        if len(seen_repos) >= 15 or len(out) >= 200:
+            break
+        q = urllib.parse.urlencode({"q": query, "sort": "stars", "order": "desc", "per_page": 20})
+        try:
+            items = fetch_json(f"https://api.github.com/search/repositories?{q}",
+                headers={"Accept": "application/vnd.github+json"}).get("items", [])
+        except Exception as e:
+            print("github search", query, e, flush=True); continue
+        for repo in items:
+            full = repo.get("full_name", "")
+            if not full or full in seen_repos or len(seen_repos) >= 15:
+                continue
+            seen_repos.add(full)
+            branch = repo.get("default_branch", "main")
+            try:
+                tree = fetch_json(f"https://api.github.com/repos/{full}/git/trees/{branch}?recursive=1",
+                    headers={"Accept": "application/vnd.github+json"}).get("tree", [])
+            except Exception:
+                continue
+            files = 0
+            for node in tree:
+                if files >= 5 or len(out) >= 200:
+                    break
+                path = node.get("path", ""); lower = path.lower()
+                if node.get("type") != "blob" or node.get("size", 0) > 2*1024*1024:
+                    continue
+                if not lower.endswith((".rss", ".xml", ".opml", ".m3u", ".m3u8")):
+                    continue
+                if any(k in lower for k in ("iptv", "tv", "test", "sample")):
+                    continue
+                raw = f"https://raw.githubusercontent.com/{full}/{branch}/{urllib.parse.quote(path)}"
+                subcat = "ASMR" if "asmr" in (full+path).lower() else "助眠"
+                try:
+                    body = fetch(raw, timeout=15).decode("utf-8", "ignore")
+                except Exception:
+                    continue
+                files += 1
+                if lower.endswith((".m3u", ".m3u8")):
+                    name = path.rsplit("/",1)[-1]
+                    for line in body.splitlines():
+                        line = line.strip()
+                        if line.startswith("#EXTINF"):
+                            name = line.split(",",1)[-1].strip() or name
+                        elif line.startswith("http") and re.search(r"\.(mp3|m4a|aac|ogg)(\?|$)", line, re.I):
+                            if not ADULT.search(name):
+                                out.append(_gh_item(name, full, line, subcat))
+                elif lower.endswith(".opml"):
+                    for feed in re.findall(r'xmlUrl="([^"]+)"', body)[:20]:
+                        eps = podcast_episodes(feed, full, subcat, "GitHub", "", per_show=3)
+                        for e in eps: e["source"] = "github-public"
+                        out += eps
+                else:  # rss/xml feed file itself
+                    eps = podcast_episodes(raw, full, subcat, "GitHub", "", per_show=5)
+                    for e in eps: e["source"] = "github-public"
+                    out += eps
+    print("github podcast items", len(out), flush=True)
+    return dedupe(out)[:200]
+
+
 def main():
-    items = crawl_podcast()
+    items = dedupe(crawl_podcast() + crawl_github())[:600]
     out_path = Path(__file__).parent / "podcast.json"
     if not items:
         print("crawl empty, keep old podcast.json"); return
